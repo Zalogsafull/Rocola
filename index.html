@@ -835,9 +835,9 @@ const DRAW = {
     }
   },
   retro(ctx, w, h, c, N) {
-    const base = h - 2, amp = h * 0.9, arr = V.wy;
-    ctx.beginPath(); let px = 0, py = base - arr[0] * amp; ctx.moveTo(px, py);
-    for (let i = 1; i < N; i++) { const x = i / (N - 1) * w, y = base - arr[i] * amp; ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2); px = x; py = y; }
+    const base = h - 16, amp = (h - 16) * 0.92, arr = V.wy, lo = h - 3, Y = v => Math.min(lo, v);
+    ctx.beginPath(); let px = 0, py = Y(base - arr[0] * amp); ctx.moveTo(px, py);
+    for (let i = 1; i < N; i++) { const x = i / (N - 1) * w, y = Y(base - arr[i] * amp); ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2); px = x; py = y; }
     ctx.lineTo(px, py);
     ctx.lineJoin = ctx.lineCap = 'round'; ctx.strokeStyle = grad(c, 'h'); ctx.lineWidth = Math.max(1.8, Math.min(3, w / 360));
     ctx.stroke();
@@ -916,7 +916,7 @@ function applyFlags() { document.body.classList.toggle('saver', !!cfg.saver); re
 function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v9';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v10';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
