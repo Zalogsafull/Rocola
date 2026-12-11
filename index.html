@@ -984,7 +984,11 @@ $('#c2').addEventListener('input', e => { cfg.viz.c2 = e.target.value; V.gk = ''
 /* ---------- copia en Google Drive (carpeta privada de la app) ---------- */
 const GCID_DEFAULT = '52480292385-i9v3ki5j63ek32f22bbebn7o1s74cacc.apps.googleusercontent.com';
 const gcid = () => GCID_DEFAULT || cfg.gClientId || '';
-let gTok = '', gExp = 0, gClient = null, gRes = null, gSyncing = false;
+let gTok = '', gExp = 0, gClient = null, gRes = null, gSyncing = false, gWant = false;
+/* el token de Google dura ~1 h: se guarda para no pedir permiso en cada reload */
+try { const g = JSON.parse(localStorage.getItem('rocola.g') || 'null'); if (g && g.t && g.e > Date.now()) { gTok = g.t; gExp = g.e; } } catch (e) {}
+const gValid = () => !!gTok && Date.now() < gExp;
+function gSave() { try { if (gTok) localStorage.setItem('rocola.g', JSON.stringify({ t: gTok, e: gExp })); else localStorage.removeItem('rocola.g'); } catch (e) {} }
 function loadGsi() {
   return new Promise((ok, no) => {
     if (window.google && google.accounts && google.accounts.oauth2) return ok();
@@ -993,14 +997,15 @@ function loadGsi() {
   });
 }
 async function driveToken(interactive) {
-  if (gTok && Date.now() < gExp) return gTok;
+  if (gValid()) return gTok;
   if (!gcid()) return '';
+  if (!interactive) { gWant = true; return ''; } /* sin token valido: se renueva en el proximo toque, no con un popup solo */
   try { await loadGsi(); } catch (e) { return ''; }
   return new Promise(res => {
     gRes = res;
     if (!gClient) gClient = google.accounts.oauth2.initTokenClient({
       client_id: gcid(), scope: 'https://www.googleapis.com/auth/drive.appdata',
-      callback: r => { if (r && r.access_token) { gTok = r.access_token; gExp = Date.now() + ((r.expires_in || 3600) - 60) * 1000; } if (gRes) gRes(gTok); },
+      callback: r => { if (r && r.access_token) { gTok = r.access_token; gExp = Date.now() + ((r.expires_in || 3600) - 60) * 1000; gWant = false; gSave(); } if (gRes) gRes(gTok); },
       error_callback: () => { if (gRes) gRes(''); }
     });
     gClient.requestAccessToken({ prompt: interactive && !cfg.driveOn ? 'consent' : '' });
@@ -1009,7 +1014,7 @@ async function driveToken(interactive) {
 async function gd(method, url, body, ct) {
   const tk = await driveToken(false); if (!tk) return { ok: false, status: 401, data: null };
   let r; try { r = await fetch(url, { method, headers: Object.assign({ Authorization: 'Bearer ' + tk }, ct ? { 'Content-Type': ct } : {}), body }); } catch (e) { return { ok: false, status: 0, data: null }; }
-  if (r.status === 401) gTok = '';
+  if (r.status === 401) { gTok = ''; gSave(); }
   let data = null; try { data = await r.json(); } catch (e) {}
   return { ok: r.ok, status: r.status, data };
 }
@@ -1061,7 +1066,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v21';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v22';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -1091,7 +1096,7 @@ $('#drvOn').onclick = async () => {
   const r = await driveSync(true); if (r) toast(r === 'pulled' ? 'Discos traídos desde Drive' : 'Conectado a Drive');
 };
 $('#drvNow').onclick = async () => { if (!cfg.driveOn) { toast('Primero tocá Conectar'); return; } const r = await driveSync(true); if (r) toast('Sincronizado'); };
-$('#drvOff').onclick = () => { cfg.driveOn = false; LS.set('rocola.cfg', cfg); gTok = ''; driveStatus('desconectado (lo guardado en Drive sigue ahí)'); };
+$('#drvOff').onclick = () => { cfg.driveOn = false; LS.set('rocola.cfg', cfg); gTok = ''; gSave(); driveStatus('desconectado (lo guardado en Drive sigue ahí)'); };
 $('#btnSettings').onclick = () => { buildSettings(); openSheet('#shSet'); };
 $('#devScan').onclick = async () => {
   const L = $('#devList'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -1184,8 +1189,9 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   if (!cfg.clientId || !authed()) { go('setup'); return; }
   go('library'); poll();
   if (cfg.driveOn && gcid()) {
-    setTimeout(() => driveSync(false), 1500);
-    document.addEventListener('pointerdown', () => { if (cfg.driveOn && !gTok && !gSyncing) driveSync(false); }, { once: true });
+    if (gValid()) setTimeout(() => driveSync(false), 1500); else gWant = true;
+    /* con token vencido, se renueva en un toque del usuario (los navegadores bloquean popups sin gesto) */
+    document.addEventListener('pointerdown', () => { if (cfg.driveOn && gWant && !gValid() && !gSyncing) driveSync(true); });
   }
 })();
 })();
