@@ -110,7 +110,7 @@ body.saver .vinyl{animation:none}
 
 /* estante: discos de canto en horizontal */
 body.shelf{--cw:min(50vw,40dvh,300px);--pitch:30px}
-body.shelf #carousel{gap:0;padding:6px calc(50% - var(--pitch)/2)}
+body.shelf #carousel{touch-action:pan-y;gap:0;padding:6px calc(50% - var(--pitch)/2)}
 body.shelf .card{flex:0 0 var(--pitch);width:var(--pitch);height:var(--cw);aspect-ratio:auto;overflow:visible;background:none;box-shadow:none;border-radius:0;opacity:1;transform:none;transition:none;scroll-snap-align:center}
 body.shelf .card.act{transform:none}
 body.shelf .card.noimg,body.shelf .card.add{display:block;padding:0;border:0;background:none}
@@ -541,9 +541,33 @@ function layoutShelf() {
 document.body.classList.toggle('shelf', mqShelf.matches);
 mqShelf.addEventListener('change', () => { layoutShelf(); scrollToIndex(cur, false); });
 window.addEventListener('resize', () => requestAnimationFrame(() => { scrollToIndex(cur, false); layoutShelf(); }));
+/* deslizar con el dedo: mas suave (1 disco cada ~50 px) y el envion avanza pocos discos */
+let drag = null, swallow = false;
+const FACT = .6;
+(() => {
+  const car = $('#carousel');
+  car.addEventListener('pointerdown', e => { drag = { x: e.clientX, sl: car.scrollLeft, moved: false, vx: 0, lx: e.clientX, lt: performance.now() }; });
+  car.addEventListener('pointermove', e => {
+    if (!drag) return; const dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) > 6) { drag.moved = true; car.style.scrollSnapType = 'none'; try { car.setPointerCapture(e.pointerId); } catch (x) {} }
+    if (!drag.moved) return;
+    const now = performance.now(), dt = Math.max(1, now - drag.lt); drag.vx = drag.vx * .6 + ((e.clientX - drag.lx) / dt) * .4; drag.lx = e.clientX; drag.lt = now;
+    car.scrollLeft = drag.sl - dx * FACT;
+  });
+  const end = () => {
+    if (!drag) return; const d = drag; drag = null; if (!d.moved) return;
+    swallow = true; setTimeout(() => { swallow = false; }, 60);
+    const pitch = (car.children[0] && car.children[0].offsetWidth) || 30;
+    const delta = Math.max(-3, Math.min(3, Math.round(-d.vx * FACT * 140 / pitch)));
+    const idx = Math.max(0, Math.min(items.length, nearestIndex() + delta));
+    scrollToIndex(idx, true); setTimeout(() => { car.style.scrollSnapType = ''; }, 450);
+  };
+  car.addEventListener('pointerup', end); car.addEventListener('pointercancel', end);
+})();
 let scrollRaf = 0;
 $('#carousel').addEventListener('scroll', () => { if (scrollRaf) return; scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateActive(); layoutShelf(); }); }, { passive: true });
 $('#carousel').addEventListener('click', e => {
+  if (swallow) return;
   const el = e.target.closest('.card'); if (!el) return;
   const i = +el.dataset.i;
   if (i !== cur) { scrollToIndex(i, true); return; }
@@ -1030,7 +1054,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v16';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v17';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
