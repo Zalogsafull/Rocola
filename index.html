@@ -302,6 +302,7 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
   <div id="coCustom" class="off" style="display:flex;gap:14px;align-items:center;margin-top:8px"><span class="val">Abajo</span><input type="color" id="c1"><span class="val">Arriba</span><input type="color" id="c2"></div></div>
  <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Cantidad de barras</span><span class="val" id="vBars"></span></div><input type="range" id="rBars" min="8" max="64" step="4"></div>
  <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Sensibilidad</span><span class="val" id="vSens"></span></div><input type="range" id="rSens" min="0.5" max="4" step="0.1"></div>
+ <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Agudos</span><span class="val" id="vTreb"></span></div><input type="range" id="rTreb" min="0" max="40" step="1"></div>
  <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Suavizado</span><span class="val" id="vSmooth"></span></div><input type="range" id="rSmooth" min="0" max="0.9" step="0.05"></div>
  <div class="row"><span class="lb">Marcas de pico</span><button class="sw" id="swPeaks" aria-pressed="true" aria-label="Marcas de pico"></button></div>
  <div class="row col"><span class="lb">Fuente de las ondas</span><div class="chips" id="srcChips"></div>
@@ -357,7 +358,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
 const DEF = { clientId: '', deviceId: '', deviceName: '', keepAwake: true, saver: false,
-  viz: { style: 'retro', bars: 48, palette: 'retro', c1: '#ff6a00', c2: '#ffd23f', sens: 1.6, smooth: 0.6, peaks: true, source: 'mic' } };
+  viz: { style: 'retro', bars: 48, palette: 'retro', c1: '#ff6a00', c2: '#ffd23f', sens: 1.6, treb: 17, smooth: 0.6, peaks: true, source: 'mic' } };
 const saved = LS.get('rocola.cfg', {});
 const cfg = Object.assign({}, DEF, saved, { viz: Object.assign({}, DEF.viz, saved.viz || {}) });
 let localT = LS.get('rocola.t', 0), applying = false, pushT = 0;
@@ -780,21 +781,25 @@ function vizOff() { cancelAnimationFrame(V.raf); V.raf = 0; stopMic(); }
 
 function compute(ts, dt) {
   const v = cfg.viz, N = v.style === 'retro' ? 256 : v.bars;
-  if (V.vals.length !== N) { V.vals = new Array(N).fill(0); V.vals2 = new Array(N).fill(0); V.vals3 = new Array(N).fill(0); V.wy = new Array(N).fill(0); V.wv = new Array(N).fill(0); V.fl = new Array(N).fill(0); V.lv = .25; V.peaks = new Array(N).fill(0); V.hold = new Array(N).fill(0); }
+  if (V.vals.length !== N) { V.vals = new Array(N).fill(0); V.vals2 = new Array(N).fill(0); V.vals3 = new Array(N).fill(0); V.wy = new Array(N).fill(0); V.wv = new Array(N).fill(0); V.fl = new Array(N).fill(0); V.pk = new Array(N).fill(.2); V.lv = .25; V.peaks = new Array(N).fill(0); V.hold = new Array(N).fill(0); }
   const playing = !!(np && np.is_playing), raw = new Array(N).fill(0);
   if (v.source === 'mic' && V.an) {
     V.an.getByteFrequencyData(V.fd);
-    const binHz = V.ac.sampleRate / V.an.fftSize, fmin = 40, fmax = Math.min(10000, V.ac.sampleRate / 2 * .95), fd = V.fd;
+    const binHz = V.ac.sampleRate / V.an.fftSize, fmin = 50, fmax = Math.min(10000, V.ac.sampleRate / 2 * .95), fd = V.fd;
     let top = 0;
     for (let i = 0; i < N; i++) {
       const f0 = fmin * Math.pow(fmax / fmin, i / N), f1 = fmin * Math.pow(fmax / fmin, (i + 1) / N);
       const x0 = f0 / binHz, x1 = f1 / binHz; let e;
       if (x1 - x0 <= 1) { const xc = (x0 + x1) / 2, b = Math.floor(xc), t = xc - b; e = fd[b] + ((fd[Math.min(fd.length - 1, b + 1)] || 0) - fd[b]) * t; }
       else { let s2 = 0, c = 0, m = 0; for (let b = Math.floor(x0); b < Math.ceil(x1) && b < fd.length; b++) { s2 += fd[b]; c++; if (fd[b] > m) m = fd[b]; } e = (s2 / c) * .5 + m * .5; }
-      e /= 255;
+      /* compensa la inclinacion natural de la musica (graves fuertes, agudos suaves): +4 dB por octava */
+      e = Math.max(0, Math.min(255, e + (v.treb == null ? 17 : v.treb) * Math.log2(Math.sqrt(f0 * f1) / 400))) / 255;
       /* piso de ruido adaptativo: baja rapido, sube muy lento */
       V.fl[i] = e < V.fl[i] ? e : V.fl[i] + (e - V.fl[i]) * .0015 * dt;
-      let x = Math.max(0, e - V.fl[i] * .95 - .04) / .96; x = Math.pow(x, 1.4) * (.8 + i / N * .9);
+      let x = Math.max(0, e - V.fl[i] * .8 - .02) / .98;
+      /* cada banda se ajusta a su propio rango, asi los agudos tambien se mueven */
+      V.pk[i] = Math.max(x, V.pk[i] * Math.pow(.9985, dt)); const nx = x / Math.max(.22, V.pk[i]);
+      x = Math.pow(x * .6 + nx * nx * .4, 1.3);
       raw[i] = x; if (x > top) top = x;
     }
     /* autonivel: la escala sigue al volumen del parlante */
@@ -923,6 +928,7 @@ function buildStyle() {
   $('#c1').value = v.c1; $('#c2').value = v.c2;
   $('#rBars').value = v.bars; $('#vBars').textContent = v.bars;
   $('#rSens').value = v.sens; $('#vSens').textContent = v.sens.toFixed(1);
+  $('#rTreb').value = v.treb == null ? 17 : v.treb; $('#vTreb').textContent = Math.round((v.treb == null ? 17 : v.treb) / 17 * 4) + ' dB/oct';
   $('#rSmooth').value = v.smooth; $('#vSmooth').textContent = Math.round(v.smooth * 100) + '%';
   $('#swPeaks').setAttribute('aria-pressed', v.peaks);
 }
@@ -937,7 +943,7 @@ $('#shStyle').addEventListener('click', e => {
   else return;
   V.gk = ''; saveCfg(); buildStyle();
 });
-[['#rBars', 'bars', x => +x, '#vBars', x => x], ['#rSens', 'sens', x => +x, '#vSens', x => (+x).toFixed(1)], ['#rSmooth', 'smooth', x => +x, '#vSmooth', x => Math.round(x * 100) + '%']].forEach(([id, k, f, vid, fv]) => {
+[['#rBars', 'bars', x => +x, '#vBars', x => x], ['#rSens', 'sens', x => +x, '#vSens', x => (+x).toFixed(1)], ['#rTreb', 'treb', x => +x, '#vTreb', x => Math.round(x / 17 * 4) + ' dB/oct'], ['#rSmooth', 'smooth', x => +x, '#vSmooth', x => Math.round(x * 100) + '%']].forEach(([id, k, f, vid, fv]) => {
   $(id).addEventListener('input', e => { cfg.viz[k] = f(e.target.value); $(vid).textContent = fv(cfg.viz[k]); saveCfg(); });
 });
 $('#c1').addEventListener('input', e => { cfg.viz.c1 = e.target.value; V.gk = ''; saveCfg(); });
@@ -1024,7 +1030,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v14';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v16';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
