@@ -1,6 +1,6 @@
 // Guarda la app en el celular para que abra rápido y también sin internet.
 // Las llamadas a Spotify nunca pasan por acá.
-const CACHE = 'rocola-v2';
+const CACHE = 'rocola-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
