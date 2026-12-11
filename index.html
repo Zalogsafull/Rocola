@@ -128,6 +128,9 @@ body.shelf .cta{grid-column:2;grid-row:1/3;margin:0;padding:9px 20px;font-size:1
 body.shelf .editrow{grid-column:1/-1;margin-top:6px}
 body.shelf .top{min-height:44px;padding:4px 14px}
 }
+#now .ntop,#now .meta,#now .ctl,#now .dock{transition:opacity .7s ease}
+body.idle #now .ntop{opacity:0 !important;pointer-events:none}
+body.idle #now .meta,body.idle #now .ctl,body.idle #now .dock{opacity:.16 !important}
 #now::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(rgba(0,0,0,.30),rgba(0,0,0,.52) 55%,rgba(0,0,0,.66))}
 @media (orientation:landscape) and (max-height:540px){
  :root{--cw:min(30vw,46dvh,260px)}
@@ -1057,7 +1060,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v19';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v20';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -1145,7 +1148,18 @@ function go(name) {
   if (name === 'now') { vizOn(); wake(true); resize(); } else { vizOff(); wake(false); }
   if (name === 'library') { requestAnimationFrame(() => { scrollToIndex(cur, false); }); }
   if (name !== 'setup') renderNP();
+  bump();
 }
+/* inactividad en Reproduciendo: arriba se desvanece y abajo queda casi invisible */
+let idleT = 0, isIdle = false, eatClick = false;
+function setIdle(v) { isIdle = v; document.body.classList.toggle('idle', v && screen === 'now'); }
+function bump() {
+  setIdle(false); clearTimeout(idleT);
+  if (screen === 'now') idleT = setTimeout(function chk() { if (document.querySelector('.sheet.on')) { idleT = setTimeout(chk, 3000); return; } setIdle(true); }, 5000);
+}
+document.addEventListener('pointerdown', () => { if (isIdle && screen === 'now') { eatClick = true; setTimeout(() => { eatClick = false; }, 500); } bump(); }, true);
+document.addEventListener('pointermove', () => { if (isIdle) bump(); }, true);
+document.addEventListener('click', e => { if (eatClick) { e.stopPropagation(); e.preventDefault(); eatClick = false; } }, true);
 $('#btnBack').onclick = () => go('library');
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) vizOff(); else { if (screen === 'now') { vizOn(); wake(true); } poll(); }
