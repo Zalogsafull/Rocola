@@ -819,13 +819,16 @@ function compute(ts, dt) {
       /* compensa la inclinacion natural de la musica (graves fuertes, agudos suaves): +4 dB por octava */
       e = Math.max(0, Math.min(255, e + (v.treb == null ? 17 : v.treb) * Math.log2(Math.sqrt(f0 * f1) / 400))) / 255;
       /* piso de ruido adaptativo: baja rapido, sube muy lento */
-      V.fl[i] = e < V.fl[i] ? e : V.fl[i] + (e - V.fl[i]) * .0015 * dt;
-      let x = Math.max(0, e - V.fl[i] * .8 - .02) / .98;
+      V.fl[i] = e < V.fl[i] ? e : V.fl[i] + (e - V.fl[i]) * .005 * dt;
+      let x = Math.max(0, e - V.fl[i] * .85 - .03 - .05 * i / N) / .95;
       /* cada banda se ajusta a su propio rango, asi los agudos tambien se mueven */
       V.pk[i] = Math.max(x, V.pk[i] * Math.pow(.9985, dt)); const nx = x / Math.max(.22, V.pk[i]);
       x = Math.pow(x * .6 + nx * nx * .4, 1.3);
       raw[i] = x; if (x > top) top = x;
     }
+    /* silencio: si en total casi no hay senal, la linea queda plana (no levanta agudos por ruido) */
+    let mean = 0; for (let i = 0; i < N; i++) mean += raw[i]; mean /= N;
+    const gate = Math.max(0, Math.min(1, (mean - .03) / .05)); for (let i = 0; i < N; i++) raw[i] *= gate; top *= gate;
     /* autonivel: la escala sigue al volumen del parlante */
     V.lv += (Math.max(.18, top) - V.lv) * (top > V.lv ? .08 : .004) * dt;
     const gain = v.sens / (V.lv * 1.7);
@@ -1054,7 +1057,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v17';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v18';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
