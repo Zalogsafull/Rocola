@@ -945,7 +945,7 @@ $('#c2').addEventListener('input', e => { cfg.viz.c2 = e.target.value; V.gk = ''
 
 
 /* ---------- copia en Google Drive (carpeta privada de la app) ---------- */
-const GCID_DEFAULT = '';
+const GCID_DEFAULT = '52480292385-i9v3ki5j63ek32f22bbebn7o1s74cacc.apps.googleusercontent.com';
 const gcid = () => GCID_DEFAULT || cfg.gClientId || '';
 let gTok = '', gExp = 0, gClient = null, gRes = null, gSyncing = false;
 function loadGsi() {
@@ -1024,7 +1024,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v13';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v14';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
