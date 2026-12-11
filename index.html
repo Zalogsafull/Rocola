@@ -87,13 +87,32 @@ body.saver .bd{display:none}
 .empty{display:none;text-align:center;color:var(--muted);padding:28px}
 #now.nothing .empty{display:block}
 
+#now::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(rgba(0,0,0,.30),rgba(0,0,0,.52) 55%,rgba(0,0,0,.66))}
 @media (orientation:landscape) and (max-height:540px){
  :root{--cw:min(30vw,46dvh,260px)}
- #now.on{display:grid;grid-template-columns:minmax(280px,42%) 1fr;grid-template-rows:auto 1fr;align-content:stretch}
- .ntop{grid-column:1/-1}
- .leftcol{grid-column:1;grid-row:2;overflow:auto}
- .vizwrap{grid-column:2;grid-row:2;margin:4px 14px 14px 4px}
- .info{min-height:0;padding-bottom:4px}
+ .bd{filter:blur(60px) brightness(.34) saturate(1.05)}
+ #now.on{display:block}
+ #now.on .ntop{position:absolute;top:0;left:0;right:0;padding:6px 10px;opacity:.7;font-size:12px}
+ #now.on .back{padding:6px 12px 6px 6px;font-size:13px}
+ #now.on .back svg{width:18px;height:18px}
+ #now.on .dev{font-size:12px}
+ #now.on .ibtn{width:36px;height:36px}
+ #now.on .leftcol{position:absolute;top:44px;left:12px;right:12px;display:flex;align-items:center;gap:18px;padding:6px 12px;border-radius:14px;background:rgba(0,0,0,.2);opacity:.82}
+ #now.on .meta{flex:1;min-width:0;padding:0;gap:10px}
+ #now.on .meta img{width:46px;height:46px;border-radius:6px}
+ #now.on .trk{font-size:16px;-webkit-line-clamp:1}
+ #now.on .art{font-size:12px;margin-top:1px}
+ #now.on .alb{display:none}
+ #now.on .ctl{flex:1.25;padding:0;min-width:0}
+ #now.on .prog{font-size:11px;gap:8px}
+ #now.on .bar{height:18px}
+ #now.on .btns{gap:16px;margin-top:0}
+ #now.on .btns button{width:36px;height:36px}
+ #now.on .btns button svg{width:20px;height:20px}
+ #now.on .btns .big{width:42px;height:42px}
+ #now.on .btns .big svg{width:22px;height:22px}
+ #now.on .vizwrap{position:absolute;left:6px;right:6px;bottom:4px;top:auto;height:60%;min-height:0;margin:0}
+ #now.on .hint{display:none}
  .cta{margin-top:8px;padding:10px 22px}
  .top{min-height:52px;padding:6px 14px}
 }
@@ -568,8 +587,8 @@ function updateProgress() {
 setInterval(updateProgress, 400);
 
 /* ---------- visualizador ---------- */
-const PAL = { retro: ['#2fe0d6', '#b77cff', '#e6f2ff'], ambar: ['#ff6a00', '#ffd23f'], neon: ['#00f5d4', '#f15bb5'], oceano: ['#0077b6', '#9be7ff'], atardecer: ['#f72585', '#ffb703'], bosque: ['#2d6a4f', '#d8f3dc'] };
-const PAL_NAMES = [['retro', 'Retro'], ['ambar', 'Ámbar'], ['neon', 'Neón'], ['oceano', 'Océano'], ['atardecer', 'Atardecer'], ['bosque', 'Bosque'], ['album', 'Del álbum'], ['custom', 'Propio']];
+const PAL = { retro: ['#2fe0d6', '#b77cff', '#e6f2ff'], retro2: ['#12edf7', '#f50bb9'], ambar: ['#ff6a00', '#ffd23f'], neon: ['#00f5d4', '#f15bb5'], oceano: ['#0077b6', '#9be7ff'], atardecer: ['#f72585', '#ffb703'], bosque: ['#2d6a4f', '#d8f3dc'] };
+const PAL_NAMES = [['retro', 'Retro'], ['retro2', 'Retro turquesa-rosa'], ['ambar', 'Ámbar'], ['neon', 'Neón'], ['oceano', 'Océano'], ['atardecer', 'Atardecer'], ['bosque', 'Bosque'], ['album', 'Del álbum'], ['custom', 'Propio']];
 const STYLES = [['retro', 'Retro'], ['bars', 'Barras'], ['mirror', 'Espejo'], ['led', 'LED'], ['wave', 'Onda'], ['radial', 'Radial']];
 let albumCols = null, coverImg = null;
 const V = { cv: $('#viz'), ctx: null, dpr: 1, w: 0, h: 0, vals: [], peaks: [], hold: [], last: 0, raf: 0, an: null, ac: null, stream: null, fd: null, td: null, gk: '', g: null, ang: 0, warned: false, starting: false };
@@ -624,7 +643,7 @@ async function startMic() {
     V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     V.ac = new (window.AudioContext || window.webkitAudioContext)();
     const src = V.ac.createMediaStreamSource(V.stream); V.an = V.ac.createAnalyser();
-    V.an.fftSize = 2048; V.an.smoothingTimeConstant = 0.4; V.an.minDecibels = -85; V.an.maxDecibels = -25;
+    V.an.fftSize = 8192; V.an.smoothingTimeConstant = 0.4; V.an.minDecibels = -85; V.an.maxDecibels = -25;
     src.connect(V.an); V.fd = new Uint8Array(V.an.frequencyBinCount); V.td = new Uint8Array(V.an.fftSize);
     if (V.ac.state === 'suspended') V.ac.resume();
   } catch (e) {
@@ -641,21 +660,28 @@ function vizOn() { if (V.raf) return; V.last = 0; V.raf = requestAnimationFrame(
 function vizOff() { cancelAnimationFrame(V.raf); V.raf = 0; stopMic(); }
 
 function compute(ts, dt) {
-  const v = cfg.viz, N = v.style === 'retro' ? Math.max(64, v.bars) : v.bars;
-  if (V.vals.length !== N) { V.vals = new Array(N).fill(0); V.vals2 = new Array(N).fill(0); V.vals3 = new Array(N).fill(0); V.peaks = new Array(N).fill(0); V.hold = new Array(N).fill(0); }
+  const v = cfg.viz, N = v.style === 'retro' ? 256 : v.bars;
+  if (V.vals.length !== N) { V.vals = new Array(N).fill(0); V.vals2 = new Array(N).fill(0); V.vals3 = new Array(N).fill(0); V.wy = new Array(N).fill(0); V.wv = new Array(N).fill(0); V.fl = new Array(N).fill(0); V.lv = .25; V.peaks = new Array(N).fill(0); V.hold = new Array(N).fill(0); }
   const playing = !!(np && np.is_playing), raw = new Array(N).fill(0);
   if (v.source === 'mic' && V.an) {
     V.an.getByteFrequencyData(V.fd);
-    const binHz = V.ac.sampleRate / V.an.fftSize, fmin = 45, fmax = Math.min(14000, V.ac.sampleRate / 2 * .95);
+    const binHz = V.ac.sampleRate / V.an.fftSize, fmin = 40, fmax = Math.min(10000, V.ac.sampleRate / 2 * .95), fd = V.fd;
+    let top = 0;
     for (let i = 0; i < N; i++) {
       const f0 = fmin * Math.pow(fmax / fmin, i / N), f1 = fmin * Math.pow(fmax / fmin, (i + 1) / N);
-      const b0 = Math.max(1, Math.floor(f0 / binHz)), b1 = Math.max(b0 + 1, Math.ceil(f1 / binHz));
-      let s = 0, c = 0, m = 0;
-      for (let b = b0; b < b1 && b < V.fd.length; b++) { s += V.fd[b]; c++; if (V.fd[b] > m) m = V.fd[b]; }
-      let x = ((s / c) * .5 + m * .5) / 255;
-      x = Math.max(0, x - .05) / .95; x = Math.pow(x, 1.5) * (.8 + i / N * .9);
-      raw[i] = x * v.sens;
+      const x0 = f0 / binHz, x1 = f1 / binHz; let e;
+      if (x1 - x0 <= 1) { const xc = (x0 + x1) / 2, b = Math.floor(xc), t = xc - b; e = fd[b] + ((fd[Math.min(fd.length - 1, b + 1)] || 0) - fd[b]) * t; }
+      else { let s2 = 0, c = 0, m = 0; for (let b = Math.floor(x0); b < Math.ceil(x1) && b < fd.length; b++) { s2 += fd[b]; c++; if (fd[b] > m) m = fd[b]; } e = (s2 / c) * .5 + m * .5; }
+      e /= 255;
+      /* piso de ruido adaptativo: baja rapido, sube muy lento */
+      V.fl[i] = e < V.fl[i] ? e : V.fl[i] + (e - V.fl[i]) * .0015 * dt;
+      let x = Math.max(0, e - V.fl[i] * .95 - .04) / .96; x = Math.pow(x, 1.4) * (.8 + i / N * .9);
+      raw[i] = x; if (x > top) top = x;
     }
+    /* autonivel: la escala sigue al volumen del parlante */
+    V.lv += (Math.max(.18, top) - V.lv) * (top > V.lv ? .08 : .004) * dt;
+    const gain = v.sens / (V.lv * 1.7);
+    for (let i = 0; i < N; i++) raw[i] = playing ? raw[i] * gain : 0;
   } else {
     const t = ts / 1000, beat = Math.pow(.5 + .5 * Math.sin(t * 2 * Math.PI * 1.9), 3);
     for (let i = 0; i < N; i++) {
@@ -671,9 +697,14 @@ function compute(ts, dt) {
     if (V.vals[i] >= V.peaks[i]) { V.peaks[i] = V.vals[i]; V.hold[i] = 14; }
     else if (V.hold[i] > 0) V.hold[i] -= dt; else V.peaks[i] = Math.max(V.vals[i], V.peaks[i] - .014 * dt);
   }
-  for (let i = 0; i < N; i++) {
-    const t2 = (V.vals[i] + V.vals[Math.min(N - 1, i + 1)]) / 2, t3 = (V.vals[i] + V.vals[Math.max(0, i - 1)]) / 2;
-    V.vals2[i] += (t2 - V.vals2[i]) * Math.min(1, .3 * dt); V.vals3[i] += (t3 - V.vals3[i]) * Math.min(1, .13 * dt);
+  /* linea tipo agua: cada punto es un resorte atado a su banda y a sus vecinos */
+  const steps = 2, h2 = dt / steps;
+  for (let n = 0; n < steps; n++) {
+    for (let i = 0; i < N; i++) {
+      const y = V.wy[i], l = V.wy[i > 0 ? i - 1 : i], r = V.wy[i < N - 1 ? i + 1 : i];
+      V.wv[i] += (.11 * (V.vals[i] - y) + .05 * (l + r - 2 * y) - .2 * V.wv[i]) * h2;
+    }
+    for (let i = 0; i < N; i++) V.wy[i] += V.wv[i] * h2;
   }
   if (playing) V.ang += .008 * dt;
 }
@@ -716,23 +747,13 @@ const DRAW = {
       }
     }
   },
-  retro(ctx, w, h, c) {
-    const P = Math.max(60, Math.min(170, Math.floor(w / 3.2))), base = h * 0.9, amp = Math.min(h * 0.8, w * 0.5), g = grad(c, 'h');
-    const smp = (arr, f) => { const x = f * (arr.length - 1), i = Math.floor(x), t = x - i, a = arr[i], b = arr[Math.min(arr.length - 1, i + 1)]; return a + (b - a) * t; };
-    const path = arr => {
-      let px = 0, py = base - smp(arr, 0) * amp; ctx.beginPath(); ctx.moveTo(px, py);
-      for (let k = 1; k <= P; k++) { const f = k / P, x = f * w, y = base - smp(arr, f) * amp; ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2); px = x; py = y; }
-      ctx.lineTo(px, py);
-    };
-    ctx.lineJoin = ctx.lineCap = 'round';
-    const lw = Math.max(1.6, w / 190);
-    [[V.vals3, .45, .55], [V.vals2, .6, .7], [V.vals, 1, 1]].forEach(([arr, wk, a], idx) => {
-      path(arr); ctx.strokeStyle = g;
-      if (idx === 2) { ctx.globalAlpha = .1; ctx.lineWidth = lw * 3.2; ctx.stroke(); }
-      ctx.globalAlpha = a; ctx.lineWidth = lw * wk * 1.15; ctx.stroke();
-      if (idx === 2) { ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = .4; ctx.lineWidth = lw * .5; ctx.stroke(); }
-    });
-    ctx.globalAlpha = 1;
+  retro(ctx, w, h, c, N) {
+    const base = h * 0.92, amp = h * 0.84, arr = V.wy;
+    ctx.beginPath(); let px = 0, py = base - arr[0] * amp; ctx.moveTo(px, py);
+    for (let i = 1; i < N; i++) { const x = i / (N - 1) * w, y = base - arr[i] * amp; ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2); px = x; py = y; }
+    ctx.lineTo(px, py);
+    ctx.lineJoin = ctx.lineCap = 'round'; ctx.strokeStyle = grad(c, 'h'); ctx.lineWidth = Math.max(1.8, Math.min(3, w / 360));
+    ctx.stroke();
   },
   wave(ctx, w, h, c, N, ts) {
     const pts = Math.max(48, Math.min(220, Math.floor(w / 3))), mid = h / 2, amp = h * .42; let avg = 0; for (let i = 0; i < N; i++) avg += V.vals[i]; avg /= N;
