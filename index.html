@@ -220,6 +220,9 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
    <li>Tocá conectar y aceptá los permisos. Hace falta Spotify Premium.</li>
   </ol>
   <div class="actions"><button class="btn" id="setConnect">Conectar con Spotify</button></div>
+  <p style="color:var(--muted);margin:18px 0 6px;font-size:14px">¿Ya usás Rocola en otro celular? Traé tus discos y ajustes desde Google Drive:</p>
+  <input type="text" id="setG" placeholder="Client ID de Google" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div class="actions"><button class="btn alt" id="setDrive">Traer desde Google Drive</button></div>
  </div>
 </section>
 
@@ -327,6 +330,10 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
  <div class="row col"><span class="lb">Copia de seguridad del catálogo</span>
   <div class="actions" style="margin-top:6px"><button class="btn alt sm" id="bkExp">Exportar</button><button class="btn alt sm" id="bkImp">Importar</button></div>
   <input type="file" id="bkFile" accept="application/json" class="off"></div>
+ <div class="row col"><span class="lb">Copia en Google Drive</span>
+  <span class="val" id="drvSt"></span>
+  <input type="text" id="drvCid" placeholder="Client ID de Google" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:6px">
+  <div class="actions" style="margin-top:6px"><button class="btn alt sm" id="drvOn">Conectar</button><button class="btn alt sm" id="drvNow">Sincronizar ahora</button><button class="btn warn sm" id="drvOff">Desconectar</button></div></div>
  <div class="row col"><span class="lb">Cuenta de Spotify</span>
   <span class="val">Dirección de retorno: <code id="setRedirect2"></code></span>
   <span class="val">Versión de la app: <b id="appVer"></b></span>
@@ -353,9 +360,11 @@ const DEF = { clientId: '', deviceId: '', deviceName: '', keepAwake: true, saver
   viz: { style: 'retro', bars: 48, palette: 'retro', c1: '#ff6a00', c2: '#ffd23f', sens: 1.6, smooth: 0.6, peaks: true, source: 'mic' } };
 const saved = LS.get('rocola.cfg', {});
 const cfg = Object.assign({}, DEF, saved, { viz: Object.assign({}, DEF.viz, saved.viz || {}) });
-const saveCfg = () => LS.set('rocola.cfg', cfg);
+let localT = LS.get('rocola.t', 0), applying = false, pushT = 0;
+function touch() { if (applying) return; localT = Date.now(); LS.set('rocola.t', localT); if (cfg.driveOn) { clearTimeout(pushT); pushT = setTimeout(() => drivePush(), 3000); } }
+const saveCfg = () => { LS.set('rocola.cfg', cfg); touch(); };
 let items = LS.get('rocola.items', []);
-const saveItems = () => LS.set('rocola.items', items);
+const saveItems = () => { LS.set('rocola.items', items); touch(); };
 
 /* ---------- íconos ---------- */
 const IC = {
@@ -934,12 +943,88 @@ $('#shStyle').addEventListener('click', e => {
 $('#c1').addEventListener('input', e => { cfg.viz.c1 = e.target.value; V.gk = ''; saveCfg(); });
 $('#c2').addEventListener('input', e => { cfg.viz.c2 = e.target.value; V.gk = ''; saveCfg(); });
 
+
+/* ---------- copia en Google Drive (carpeta privada de la app) ---------- */
+const GCID_DEFAULT = '';
+const gcid = () => GCID_DEFAULT || cfg.gClientId || '';
+let gTok = '', gExp = 0, gClient = null, gRes = null, gSyncing = false;
+function loadGsi() {
+  return new Promise((ok, no) => {
+    if (window.google && google.accounts && google.accounts.oauth2) return ok();
+    const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+    sc.onload = () => ok(); sc.onerror = () => no(new Error('gsi')); document.head.appendChild(sc);
+  });
+}
+async function driveToken(interactive) {
+  if (gTok && Date.now() < gExp) return gTok;
+  if (!gcid()) return '';
+  try { await loadGsi(); } catch (e) { return ''; }
+  return new Promise(res => {
+    gRes = res;
+    if (!gClient) gClient = google.accounts.oauth2.initTokenClient({
+      client_id: gcid(), scope: 'https://www.googleapis.com/auth/drive.appdata',
+      callback: r => { if (r && r.access_token) { gTok = r.access_token; gExp = Date.now() + ((r.expires_in || 3600) - 60) * 1000; } if (gRes) gRes(gTok); },
+      error_callback: () => { if (gRes) gRes(''); }
+    });
+    gClient.requestAccessToken({ prompt: interactive && !cfg.driveOn ? 'consent' : '' });
+  });
+}
+async function gd(method, url, body, ct) {
+  const tk = await driveToken(false); if (!tk) return { ok: false, status: 401, data: null };
+  let r; try { r = await fetch(url, { method, headers: Object.assign({ Authorization: 'Bearer ' + tk }, ct ? { 'Content-Type': ct } : {}), body }); } catch (e) { return { ok: false, status: 0, data: null }; }
+  if (r.status === 401) gTok = '';
+  let data = null; try { data = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, data };
+}
+const DRV = 'https://www.googleapis.com/drive/v3/files', DRVU = 'https://www.googleapis.com/upload/drive/v3/files';
+async function driveFind() {
+  const r = await gd('GET', DRV + '?spaces=appDataFolder&q=' + encodeURIComponent("name='rocola.json'") + '&fields=files(id)');
+  return r.ok ? ((r.data && r.data.files && r.data.files[0] && r.data.files[0].id) || '') : null;
+}
+function drivePayload() {
+  const c = { clientId: cfg.clientId, deviceName: cfg.deviceName, keepAwake: cfg.keepAwake, saver: cfg.saver, viz: cfg.viz };
+  return JSON.stringify({ rocola: 1, t: localT, items, cfg: c });
+}
+async function drivePush() {
+  if (!cfg.driveOn) return false;
+  const id = await driveFind(); if (id === null) return false;
+  let r;
+  if (id) r = await gd('PATCH', DRVU + '/' + id + '?uploadType=media', drivePayload(), 'application/json');
+  else {
+    const B = 'rocolab' + Date.now();
+    r = await gd('POST', DRVU + '?uploadType=multipart', '--' + B + '\r\nContent-Type: application/json\r\n\r\n' + JSON.stringify({ name: 'rocola.json', parents: ['appDataFolder'] }) + '\r\n--' + B + '\r\nContent-Type: application/json\r\n\r\n' + drivePayload() + '\r\n--' + B + '--', 'multipart/related; boundary=' + B);
+  }
+  return r.ok;
+}
+function driveApply(d) {
+  applying = true;
+  items = Array.isArray(d.items) ? d.items : []; LS.set('rocola.items', items);
+  const keep = { driveOn: cfg.driveOn, gClientId: cfg.gClientId, deviceId: '' };
+  Object.assign(cfg, d.cfg || {}, keep); cfg.viz = Object.assign({}, DEF.viz, (d.cfg && d.cfg.viz) || {});
+  LS.set('rocola.cfg', cfg); localT = d.t || Date.now(); LS.set('rocola.t', localT); applying = false;
+  renderLibrary(Math.min(cur, items.length)); V.gk = '';
+}
+async function driveSync(interactive) {
+  if (gSyncing) return false; gSyncing = true;
+  try {
+    const tk = await driveToken(interactive); if (!tk) { driveStatus('Sin permiso de Google. Tocá "Conectar".'); return false; }
+    cfg.driveOn = true; LS.set('rocola.cfg', cfg);
+    const id = await driveFind(); if (id === null) { driveStatus('No pude hablar con Drive.'); return false; }
+    let remote = null;
+    if (id) { const r = await gd('GET', DRV + '/' + id + '?alt=media'); if (r.ok && r.data && r.data.rocola) remote = r.data; }
+    if (remote && ((remote.t || 0) > localT || (!items.length && remote.items && remote.items.length))) { driveApply(remote); driveStatus('Bajé tus discos desde Drive.'); return 'pulled'; }
+    const ok = await drivePush(); driveStatus(ok ? 'Guardado en Drive.' : 'No pude guardar en Drive.'); return ok ? 'pushed' : false;
+  } finally { gSyncing = false; }
+}
+function driveStatus(t) { const e = $('#drvSt'); if (e) e.textContent = (cfg.driveOn ? 'Conectado · ' : 'No conectado · ') + t; }
+
 /* ---------- ajustes ---------- */
 function applyFlags() { document.body.classList.toggle('saver', !!cfg.saver); resize(); }
 function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v12';
+  $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v13';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -963,6 +1048,13 @@ $$('.rld').forEach(b => b.onclick = async () => {
   try { const rg = await navigator.serviceWorker.getRegistration(); if (rg) await rg.update(); } catch (e) {}
   location.reload();
 });
+$('#drvOn').onclick = async () => {
+  if (!GCID_DEFAULT) { cfg.gClientId = $('#drvCid').value.trim(); saveCfg(); }
+  if (!gcid()) { toast('Pegá primero el Client ID de Google'); return; }
+  const r = await driveSync(true); if (r) toast(r === 'pulled' ? 'Discos traídos desde Drive' : 'Conectado a Drive');
+};
+$('#drvNow').onclick = async () => { if (!cfg.driveOn) { toast('Primero tocá Conectar'); return; } const r = await driveSync(true); if (r) toast('Sincronizado'); };
+$('#drvOff').onclick = () => { cfg.driveOn = false; LS.set('rocola.cfg', cfg); gTok = ''; driveStatus('desconectado (lo guardado en Drive sigue ahí)'); };
 $('#btnSettings').onclick = () => { buildSettings(); openSheet('#shSet'); };
 $('#devScan').onclick = async () => {
   const L = $('#devList'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -995,8 +1087,15 @@ $$('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
 $('#scrim').onclick = closeSheets;
 
 /* ---------- configuración inicial ---------- */
-$('#setRedirect').textContent = redirectUri(); $('#setClient').value = cfg.clientId;
+$('#setRedirect').textContent = redirectUri(); $('#setClient').value = cfg.clientId; $('#setG').value = cfg.gClientId || ''; if (GCID_DEFAULT) $('#setG').style.display = 'none';
 $('#copyRedirect').onclick = async () => { try { await navigator.clipboard.writeText(redirectUri()); toast('Dirección copiada'); } catch (e) { toast('Copiala a mano'); } };
+$('#setDrive').onclick = async () => {
+  if (!GCID_DEFAULT) { cfg.gClientId = $('#setG').value.trim(); LS.set('rocola.cfg', cfg); }
+  if (!gcid()) { toast('Pegá el Client ID de Google'); return; }
+  const r = await driveSync(true);
+  if (r === 'pulled' && cfg.clientId) { toast('Listo. Ahora conectá Spotify.'); $('#setClient').value = cfg.clientId; login(); }
+  else if (r) toast('En Drive no había nada guardado todavía.', 4000);
+};
 $('#setConnect').onclick = () => { const id = $('#setClient').value.trim(); if (!/^[a-f0-9]{32}$/i.test(id)) { toast('El Client ID tiene 32 letras y números'); return; } cfg.clientId = id; saveCfg(); login(); };
 
 /* ---------- navegación, batería, pantalla ---------- */
@@ -1036,6 +1135,10 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   await handleCallback();
   if (!cfg.clientId || !authed()) { go('setup'); return; }
   go('library'); poll();
+  if (cfg.driveOn && gcid()) {
+    setTimeout(() => driveSync(false), 1500);
+    document.addEventListener('pointerdown', () => { if (cfg.driveOn && !gTok && !gSyncing) driveSync(false); }, { once: true });
+  }
 })();
 })();
 </script>
