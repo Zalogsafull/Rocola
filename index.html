@@ -139,11 +139,11 @@ body.shelf .top{min-height:44px;padding:4px 14px}
  #now.on .dev{font-size:12px}
  #now.on .ibtn{width:36px;height:36px}
  #now.on .leftcol{display:contents}
- #now.on .meta{position:absolute;z-index:1;top:46px;left:50%;transform:translateX(-50%);max-width:76vw;padding:3px 16px 3px 3px;gap:8px;border-radius:999px;background:rgba(0,0,0,.22);opacity:.9}
- #now.on .vinyl{width:30px;height:30px;box-shadow:none}
- #now.on .meta .tx{display:flex;align-items:baseline;gap:8px;min-width:0}
- #now.on .trk{font-size:14px;-webkit-line-clamp:1;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
- #now.on .art{font-size:12px;margin-top:0;flex:none;max-width:35vw}
+ #now.on .meta{position:absolute;z-index:1;top:auto;bottom:22px;left:16px;transform:none;width:calc(50% - 110px);max-width:none;padding:0;gap:10px;border-radius:0;background:none;opacity:.92}
+ #now.on .vinyl{width:48px;height:48px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+ #now.on .meta .tx{display:block;min-width:0;flex:1}
+ #now.on .trk{font-size:15px;-webkit-line-clamp:1;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+ #now.on .art{font-size:12px;margin-top:1px;max-width:none}
  #now.on .alb{display:none}
  #now.on .ctl{position:absolute;z-index:1;left:0;right:0;bottom:30px;padding:0 18px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
  #now.on .btns{gap:16px;margin-top:0;grid-column:2}
@@ -152,8 +152,10 @@ body.shelf .top{min-height:44px;padding:4px 14px}
  #now.on .btns button svg{width:20px;height:20px}
  #now.on .btns .big{width:42px;height:42px}
  #now.on .btns .big svg{width:22px;height:22px}
- #now.on .dock{position:absolute;z-index:1;left:0;right:0;bottom:0;padding:0 12px 4px;background:none}
- #now.on .vizwrap{position:absolute;left:0;right:0;bottom:88px;top:auto;height:56%;min-height:0;margin:0}
+ #now.on .dock{position:absolute;z-index:1;left:50%;transform:translateX(-50%);width:250px;bottom:4px;padding:0;background:none}
+ #now.on .dock .prog{font-size:10px;gap:6px}
+ #now.on .dock .bar{height:16px}
+ #now.on .vizwrap{position:absolute;left:0;right:0;bottom:80px;top:auto;height:58%;min-height:0;margin:0}
  #now.on .hint{display:none}
  .cta{margin-top:8px;padding:10px 22px}
  .top{min-height:52px;padding:6px 14px}
@@ -937,7 +939,7 @@ function applyFlags() { document.body.classList.toggle('saver', !!cfg.saver); re
 function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v11';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v12';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
