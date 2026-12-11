@@ -302,7 +302,7 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
   <div id="coCustom" class="off" style="display:flex;gap:14px;align-items:center;margin-top:8px"><span class="val">Abajo</span><input type="color" id="c1"><span class="val">Arriba</span><input type="color" id="c2"></div></div>
  <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Cantidad de barras</span><span class="val" id="vBars"></span></div><input type="range" id="rBars" min="8" max="64" step="4"></div>
  <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Sensibilidad</span><span class="val" id="vSens"></span></div><input type="range" id="rSens" min="0.5" max="4" step="0.1"></div>
- <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Agudos</span><span class="val" id="vTreb"></span></div><input type="range" id="rTreb" min="0" max="40" step="1"></div>
+ <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Agudos</span><span class="val" id="vTreb"></span></div><input type="range" id="rTreb" min="0" max="12" step="0.5"></div>
  <div class="row col"><div style="display:flex;justify-content:space-between"><span class="lb">Suavizado</span><span class="val" id="vSmooth"></span></div><input type="range" id="rSmooth" min="0" max="0.9" step="0.05"></div>
  <div class="row"><span class="lb">Marcas de pico</span><button class="sw" id="swPeaks" aria-pressed="true" aria-label="Marcas de pico"></button></div>
  <div class="row col"><span class="lb">Fuente de las ondas</span><div class="chips" id="srcChips"></div>
@@ -358,7 +358,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
 const DEF = { clientId: '', deviceId: '', deviceName: '', keepAwake: true, saver: false,
-  viz: { style: 'retro', bars: 48, palette: 'retro', c1: '#ff6a00', c2: '#ffd23f', sens: 1.6, treb: 17, smooth: 0.6, peaks: true, source: 'mic' } };
+  viz: { style: 'retro', bars: 48, palette: 'retro', c1: '#ff6a00', c2: '#ffd23f', sens: 1.6, trebDb: 4.5, smooth: 0.6, peaks: true, source: 'mic' } };
 const saved = LS.get('rocola.cfg', {});
 const cfg = Object.assign({}, DEF, saved, { viz: Object.assign({}, DEF.viz, saved.viz || {}) });
 let localT = LS.get('rocola.t', 0), applying = false, pushT = 0;
@@ -787,7 +787,7 @@ async function startMic() {
     V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     V.ac = new (window.AudioContext || window.webkitAudioContext)();
     const src = V.ac.createMediaStreamSource(V.stream); V.an = V.ac.createAnalyser();
-    V.an.fftSize = 8192; V.an.smoothingTimeConstant = 0.4; V.an.minDecibels = -85; V.an.maxDecibels = -25;
+    V.an.fftSize = 8192; V.an.smoothingTimeConstant = 0.4; V.an.minDecibels = -110; V.an.maxDecibels = -35;
     src.connect(V.an); V.fd = new Uint8Array(V.an.frequencyBinCount); V.td = new Uint8Array(V.an.fftSize);
     if (V.ac.state === 'suspended') V.ac.resume();
   } catch (e) {
@@ -817,7 +817,7 @@ function compute(ts, dt) {
       if (x1 - x0 <= 1) { const xc = (x0 + x1) / 2, b = Math.floor(xc), t = xc - b; e = fd[b] + ((fd[Math.min(fd.length - 1, b + 1)] || 0) - fd[b]) * t; }
       else { let s2 = 0, c = 0, m = 0; for (let b = Math.floor(x0); b < Math.ceil(x1) && b < fd.length; b++) { s2 += fd[b]; c++; if (fd[b] > m) m = fd[b]; } e = (s2 / c) * .5 + m * .5; }
       /* compensa la inclinacion natural de la musica (graves fuertes, agudos suaves): +4 dB por octava */
-      e = Math.max(0, Math.min(255, e + (v.treb == null ? 17 : v.treb) * Math.log2(Math.sqrt(f0 * f1) / 400))) / 255;
+      e = Math.max(0, Math.min(255, e + (v.trebDb == null ? 4.5 : v.trebDb) * 3.4 * Math.log2(Math.sqrt(f0 * f1) / 400))) / 255;
       /* piso de ruido adaptativo: baja rapido, sube muy lento */
       V.fl[i] = e < V.fl[i] ? e : V.fl[i] + (e - V.fl[i]) * .005 * dt;
       let x = Math.max(0, e - V.fl[i] * .85 - .03 - .05 * i / N) / .95;
@@ -828,7 +828,7 @@ function compute(ts, dt) {
     }
     /* silencio: si en total casi no hay senal, la linea queda plana (no levanta agudos por ruido) */
     let mean = 0; for (let i = 0; i < N; i++) mean += raw[i]; mean /= N;
-    const gate = Math.max(0, Math.min(1, (mean - .03) / .05)); for (let i = 0; i < N; i++) raw[i] *= gate; top *= gate;
+    const gate = Math.max(0, Math.min(1, (mean - .012) / .03)); for (let i = 0; i < N; i++) raw[i] *= gate; top *= gate;
     /* autonivel: la escala sigue al volumen del parlante */
     V.lv += (Math.max(.18, top) - V.lv) * (top > V.lv ? .08 : .004) * dt;
     const gain = v.sens / (V.lv * 1.7);
@@ -955,7 +955,7 @@ function buildStyle() {
   $('#c1').value = v.c1; $('#c2').value = v.c2;
   $('#rBars').value = v.bars; $('#vBars').textContent = v.bars;
   $('#rSens').value = v.sens; $('#vSens').textContent = v.sens.toFixed(1);
-  $('#rTreb').value = v.treb == null ? 17 : v.treb; $('#vTreb').textContent = Math.round((v.treb == null ? 17 : v.treb) / 17 * 4) + ' dB/oct';
+  { const t = v.trebDb == null ? 4.5 : v.trebDb; $('#rTreb').value = t; $('#vTreb').textContent = t.toFixed(1) + ' dB/oct'; }
   $('#rSmooth').value = v.smooth; $('#vSmooth').textContent = Math.round(v.smooth * 100) + '%';
   $('#swPeaks').setAttribute('aria-pressed', v.peaks);
 }
@@ -970,7 +970,7 @@ $('#shStyle').addEventListener('click', e => {
   else return;
   V.gk = ''; saveCfg(); buildStyle();
 });
-[['#rBars', 'bars', x => +x, '#vBars', x => x], ['#rSens', 'sens', x => +x, '#vSens', x => (+x).toFixed(1)], ['#rTreb', 'treb', x => +x, '#vTreb', x => Math.round(x / 17 * 4) + ' dB/oct'], ['#rSmooth', 'smooth', x => +x, '#vSmooth', x => Math.round(x * 100) + '%']].forEach(([id, k, f, vid, fv]) => {
+[['#rBars', 'bars', x => +x, '#vBars', x => x], ['#rSens', 'sens', x => +x, '#vSens', x => (+x).toFixed(1)], ['#rTreb', 'trebDb', x => +x, '#vTreb', x => (+x).toFixed(1) + ' dB/oct'], ['#rSmooth', 'smooth', x => +x, '#vSmooth', x => Math.round(x * 100) + '%']].forEach(([id, k, f, vid, fv]) => {
   $(id).addEventListener('input', e => { cfg.viz[k] = f(e.target.value); $(vid).textContent = fv(cfg.viz[k]); saveCfg(); });
 });
 $('#c1').addEventListener('input', e => { cfg.viz.c1 = e.target.value; V.gk = ''; saveCfg(); });
@@ -1057,7 +1057,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v18';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v19';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
