@@ -1,6 +1,7 @@
-// Guarda la app en el celular para que abra rápido y también sin internet.
+// Guarda la app en el celular para que abra y funcione sin internet.
+// Primero busca la versión nueva en internet; si no hay conexión usa la guardada.
 // Las llamadas a Spotify nunca pasan por acá.
-const CACHE = 'rocola-v6';
+const CACHE = 'rocola-v8';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -20,12 +21,9 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(hit => {
-      const net = fetch(req).then(res => {
-        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
+    fetch(req, { cache: 'no-cache' }).then(res => {
+      if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+      return res;
+    }).catch(() => caches.match(req, { ignoreSearch: true }))
   );
 });
