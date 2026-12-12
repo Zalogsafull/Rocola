@@ -344,7 +344,7 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
  <div class="row col"><span class="lb">Copia en Google Drive</span>
   <span class="val" id="drvSt"></span>
   <input type="text" id="drvCid" placeholder="Client ID de Google" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:6px">
-  <div class="actions" style="margin-top:6px"><button class="btn alt sm" id="drvOn">Conectar</button><button class="btn alt sm" id="drvNow">Sincronizar ahora</button><button class="btn warn sm" id="drvOff">Desconectar</button></div></div>
+  <div class="actions" style="margin-top:6px"><button class="btn alt sm" id="drvOn">Conectar</button><button class="btn alt sm" id="drvNow">Sincronizar cambios</button><button class="btn warn sm" id="drvOff">Desconectar</button></div></div>
  <div class="row col"><span class="lb">Cuenta de Spotify</span>
   <span class="val">Dirección de retorno: <code id="setRedirect2"></code></span>
   <span class="val">Versión de la app: <b id="appVer"></b></span>
@@ -372,7 +372,7 @@ const DEF = { clientId: '', deviceId: '', deviceName: '', keepAwake: true, saver
 const saved = LS.get('rocola.cfg', {});
 const cfg = Object.assign({}, DEF, saved, { viz: Object.assign({}, DEF.viz, saved.viz || {}) });
 let localT = LS.get('rocola.t', 0), applying = false, pushT = 0;
-function touch() { if (applying) return; localT = Date.now(); LS.set('rocola.t', localT); if (cfg.driveOn) { clearTimeout(pushT); pushT = setTimeout(() => drivePush(), 3000); } }
+function touch() { if (applying) return; localT = Date.now(); LS.set('rocola.t', localT); }
 const saveCfg = () => { LS.set('rocola.cfg', cfg); touch(); };
 let items = LS.get('rocola.items', []);
 const saveItems = () => { LS.set('rocola.items', items); touch(); };
@@ -1023,7 +1023,7 @@ async function driveToken(interactive) {
   });
 }
 async function gd(method, url, body, ct) {
-  const tk = await driveToken(false); if (!tk) { if (cfg.driveOn && !gToast) { gToast = true; toast('Cambios sin guardar en Drive. Ajustes → Sincronizar ahora.', 5000); } return { ok: false, status: 401, data: null }; }
+  const tk = await driveToken(false); if (!tk) { return { ok: false, status: 401, data: null }; }
   let r; try { r = await fetch(url, { method, headers: Object.assign({ Authorization: 'Bearer ' + tk }, ct ? { 'Content-Type': ct } : {}), body }); } catch (e) { return { ok: false, status: 0, data: null }; }
   if (r.status === 401) { gTok = ''; gSave(); }
   let data = null; try { data = await r.json(); } catch (e) {}
@@ -1076,8 +1076,8 @@ function applyFlags() { document.body.classList.toggle('saver', !!cfg.saver); re
 function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
-  $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v24';
+  $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'solo se sincroniza cuando tocás "Sincronizar cambios"' : 'tus discos quedan solo en este celular');
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v25';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -1207,7 +1207,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   if (!cfg.clientId || !authed()) { go('setup'); return; }
   go('library'); poll();
   if (cfg.driveOn && gcid()) {
-    if (gValid()) setTimeout(() => driveSync(false), 1500); else gWant = true;
   }
 })();
 })();
