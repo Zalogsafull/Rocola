@@ -105,6 +105,10 @@ body.saver .vinyl{animation:none}
 .vizwrap{position:relative;flex:1;min-height:110px;margin:8px 12px 14px}
 #viz{position:absolute;inset:0;width:100%;height:100%;display:block}
 .hint{position:absolute;right:6px;top:2px;font-size:11px;color:var(--muted);opacity:.7;pointer-events:none}
+body.listen .meta,body.listen .ctl,body.listen .empty,body.listen .dock{display:none!important}
+.listenlbl{display:none;position:fixed;left:0;right:0;top:64px;text-align:center;pointer-events:none;color:var(--muted);font-size:12px;letter-spacing:.16em;text-transform:uppercase}
+body.listen .listenlbl{display:block}
+body.listen #btnDev{visibility:hidden}
 .empty{display:none;text-align:center;color:var(--muted);padding:28px}
 #now.nothing .empty{display:block}
 
@@ -234,6 +238,7 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
  <header class="top">
   <span class="logo">ROCOLA</span><span class="sp"></span>
   <span class="bat"><svg viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></svg><span class="batv"></span></span>
+  <button class="ibtn" id="btnListenLib" aria-label="Modo escucha (solo micrófono)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
   <button class="ibtn" id="btnAdd" aria-label="Agregar disco"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></button>
   <button class="ibtn" id="btnEdit" aria-label="Editar catálogo" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM16.4 3.6l4 4 1.3-1.3a1.4 1.4 0 000-2l-2-2a1.4 1.4 0 00-2 0z"/></svg></button>
   <button class="ibtn" id="btnSettings" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M3 6h9v2H3zM16 6h5v2h-5zM3 16h5v2H3zM12 16h9v2h-9z"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button>
@@ -263,6 +268,7 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
   <button class="back" id="btnBack"><svg viewBox="0 0 24 24"><path d="M15.5 4.5L8 12l7.5 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Discos</button>
   <button class="dev" id="btnDev" aria-label="Cambiar dispositivo de reproducción"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 8.5a5 5 0 010 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="devName">—</span><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <span class="bat"><svg viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></svg><span class="batv"></span></span>
+  <button class="ibtn" id="btnListen" aria-pressed="false" aria-label="Modo escucha (solo micrófono)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
   <button class="ibtn" id="btnStyle" aria-label="Estilo del visualizador"><svg viewBox="0 0 24 24"><rect x="3" y="12" width="3.6" height="9" rx="1"/><rect x="8.5" y="6" width="3.6" height="15" rx="1"/><rect x="14" y="9" width="3.6" height="12" rx="1"/><rect x="19.5" y="3" width="2" height="18" rx="1"/></svg></button>
   <button class="ibtn rld" aria-label="Recargar la app"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.6-5.9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M20.5 3.5v5h-5z"/></svg></button>
  </header>
@@ -271,6 +277,7 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
    <div class="vinyl"><img id="nCover" alt=""></div>
    <div class="tx"><div class="trk" id="nTrack"></div><div class="art" id="nArtist"></div><div class="alb" id="nAlbum"></div></div>
   </div>
+  <div class="listenlbl">Modo escucha</div>
   <div class="empty" id="nEmpty">No hay nada sonando. Elegí un disco en el catálogo.</div>
   <div class="ctl">
    <div class="btns">
@@ -448,6 +455,8 @@ async function sp(method, path, body, retry = true) {
 function loggedOut() { go('setup'); }
 
 /* ---------- catálogo ---------- */
+let listen = false;
+const micOn = () => cfg.viz.source === 'mic' || listen;
 let screen = 'library', cur = 0, editing = false, pending = null, pendingAt = 0;
 const bestImg = (imgs, want = 400) => { if (!imgs || !imgs.length) return ''; const ok = imgs.filter(i => i.width && i.width >= want).sort((a, b) => a.width - b.width); return (ok[0] || imgs[0]).url; };
 
@@ -784,7 +793,7 @@ function colors() {
   return PAL[v.palette] || PAL.ambar;
 }
 async function startMic() {
-  if (V.an || V.starting || cfg.viz.source !== 'mic') return;
+  if (V.an || V.starting || !micOn()) return;
   V.starting = true;
   try {
     V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
@@ -809,8 +818,8 @@ function vizOff() { cancelAnimationFrame(V.raf); V.raf = 0; stopMic(); }
 function compute(ts, dt) {
   const v = cfg.viz, N = v.style === 'retro' ? (v.pts || 128) : v.bars;
   if (V.vals.length !== N) { V.vals = new Array(N).fill(0); V.vals2 = new Array(N).fill(0); V.vals3 = new Array(N).fill(0); V.wy = new Array(N).fill(0); V.wv = new Array(N).fill(0); V.fl = new Array(N).fill(0); V.pk = new Array(N).fill(.2); V.lv = .25; V.peaks = new Array(N).fill(0); V.hold = new Array(N).fill(0); }
-  const playing = !!(np && np.is_playing), raw = new Array(N).fill(0);
-  if (v.source === 'mic' && V.an) {
+  const playing = !!(np && np.is_playing) || listen, raw = new Array(N).fill(0);
+  if (micOn() && V.an) {
     V.an.getFloatFrequencyData(V.ff);
     const binHz = V.ac.sampleRate / V.an.fftSize, fmin = 50, fmax = Math.min(10000, V.ac.sampleRate / 2 * .95), ff = V.ff;
     const U = k => Math.max(-.5, (ff[Math.min(ff.length - 1, k)] + 110) / 75); /* 0 = -110 dB, 1 = -35 dB, sin tope arriba */
@@ -916,7 +925,7 @@ const DRAW = {
     ctx.beginPath();
     for (let k = 0; k <= pts; k++) {
       const f = k / pts; let y;
-      if (cfg.viz.source === 'mic' && V.an) { V.an.getByteTimeDomainData(V.td); y = (V.td[Math.min(V.td.length - 1, Math.floor(f * V.td.length))] - 128) / 128 * cfg.viz.sens * 1.1; }
+      if (micOn() && V.an) { V.an.getByteTimeDomainData(V.td); y = (V.td[Math.min(V.td.length - 1, Math.floor(f * V.td.length))] - 128) / 128 * cfg.viz.sens * 1.1; }
       else { const t = ts / 1000; y = avg * (Math.sin(f * 14 + t * 5) * .6 + Math.sin(f * 31 - t * 3) * .4) * 1.6; }
       const env = Math.sin(Math.PI * f) * .35 + .65; y = Math.max(-1, Math.min(1, y * env));
       const px = f * w, py = mid + y * amp; if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
@@ -986,7 +995,7 @@ $('#c2').addEventListener('input', e => { cfg.viz.c2 = e.target.value; V.gk = ''
 /* ---------- copia en Google Drive (carpeta privada de la app) ---------- */
 const GCID_DEFAULT = '52480292385-i9v3ki5j63ek32f22bbebn7o1s74cacc.apps.googleusercontent.com';
 const gcid = () => GCID_DEFAULT || cfg.gClientId || '';
-let gTok = '', gExp = 0, gClient = null, gRes = null, gSyncing = false, gWant = false;
+let gTok = '', gExp = 0, gClient = null, gRes = null, gSyncing = false, gWant = false, gToast = false;
 /* el token de Google dura ~1 h: se guarda para no pedir permiso en cada reload */
 try { const g = JSON.parse(localStorage.getItem('rocola.g') || 'null'); if (g && g.t && g.e > Date.now()) { gTok = g.t; gExp = g.e; } } catch (e) {}
 const gValid = () => !!gTok && Date.now() < gExp;
@@ -1001,7 +1010,7 @@ function loadGsi() {
 async function driveToken(interactive) {
   if (gValid()) return gTok;
   if (!gcid()) return '';
-  if (!interactive) { gWant = true; return ''; } /* sin token valido: se renueva en el proximo toque, no con un popup solo */
+  if (!interactive) { gWant = true; return ''; } /* sin token valido: nunca se abre la ventana de Google sola; se renueva con "Sincronizar ahora" */
   try { await loadGsi(); } catch (e) { return ''; }
   return new Promise(res => {
     gRes = res;
@@ -1014,7 +1023,7 @@ async function driveToken(interactive) {
   });
 }
 async function gd(method, url, body, ct) {
-  const tk = await driveToken(false); if (!tk) return { ok: false, status: 401, data: null };
+  const tk = await driveToken(false); if (!tk) { if (cfg.driveOn && !gToast) { gToast = true; toast('Cambios sin guardar en Drive. Ajustes → Sincronizar ahora.', 5000); } return { ok: false, status: 401, data: null }; }
   let r; try { r = await fetch(url, { method, headers: Object.assign({ Authorization: 'Bearer ' + tk }, ct ? { 'Content-Type': ct } : {}), body }); } catch (e) { return { ok: false, status: 0, data: null }; }
   if (r.status === 401) { gTok = ''; gSave(); }
   let data = null; try { data = await r.json(); } catch (e) {}
@@ -1068,7 +1077,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'se guarda solo' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v23';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v24';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -1150,7 +1159,14 @@ async function wake(on) {
     else if (!on && wl) { await wl.release(); wl = null; }
   } catch (e) {}
 }
+function setListen(on) {
+  listen = !!on; document.body.classList.toggle('listen', listen); $('#btnListen').setAttribute('aria-pressed', listen);
+  if (listen) { V.warned = false; startMic(); } else if (cfg.viz.source !== 'mic') stopMic();
+}
+$('#btnListenLib').onclick = () => { setListen(true); go('now'); };
+$('#btnListen').onclick = () => setListen(!listen);
 function go(name) {
+  if (name !== 'now' && listen) setListen(false);
   screen = name;
   $$('.screen').forEach(s => s.classList.toggle('on', s.id === name));
   if (name === 'now') { vizOn(); wake(true); resize(); } else { vizOff(); wake(false); }
@@ -1192,8 +1208,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   go('library'); poll();
   if (cfg.driveOn && gcid()) {
     if (gValid()) setTimeout(() => driveSync(false), 1500); else gWant = true;
-    /* con token vencido, se renueva en un toque del usuario (los navegadores bloquean popups sin gesto) */
-    document.addEventListener('pointerdown', () => { if (cfg.driveOn && gWant && !gValid() && !gSyncing) driveSync(true); });
   }
 })();
 })();
