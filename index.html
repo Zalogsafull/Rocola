@@ -109,6 +109,8 @@ body.listen .meta,body.listen .ctl,body.listen .empty,body.listen .dock{display:
 .listenlbl{display:none;position:fixed;left:0;right:0;top:64px;text-align:center;pointer-events:none;color:var(--muted);font-size:12px;letter-spacing:.16em;text-transform:uppercase}
 body.listen .listenlbl{display:block}
 body.listen #btnDev{visibility:hidden}
+#ytbox{position:fixed;right:0;bottom:0;width:220px;height:220px;opacity:.02;pointer-events:none;z-index:-1;overflow:hidden}
+#ytbox iframe{width:220px;height:220px}
 .empty{display:none;text-align:center;color:var(--muted);padding:28px}
 #now.nothing .empty{display:block}
 
@@ -227,6 +229,8 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
    <li>Tocá conectar y aceptá los permisos. Hace falta Spotify Premium.</li>
   </ol>
   <div class="actions"><button class="btn" id="setConnect">Conectar con Spotify</button></div>
+  <p style="color:var(--muted);margin:18px 0 6px;font-size:14px">¿No usás Spotify? Usá Rocola solo con playlists de YouTube / YouTube Music (suena por el celular; conectalo por Bluetooth al parlante):</p>
+  <div class="actions"><button class="btn alt" id="setYT">Usar solo YouTube</button></div>
   <p style="color:var(--muted);margin:18px 0 6px;font-size:14px">¿Todavía no querés configurar Spotify? Podés usar solo el visualizador con el micrófono y conectar Spotify después:</p>
   <div class="actions"><button class="btn alt" id="setListen">Entrar en modo escucha</button></div>
   <p style="color:var(--muted);margin:18px 0 6px;font-size:14px">¿Ya usás Rocola en otro celular? Traé tus discos y ajustes desde Google Drive:</p>
@@ -299,8 +303,8 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
 
 <div class="sheet" id="shAdd">
  <h3>Agregar discos</h3>
- <p class="sub">Pegá uno o varios links de álbumes o playlists de Spotify (uno por línea). En Spotify: Compartir → Copiar enlace.</p>
- <textarea id="addText" placeholder="https://open.spotify.com/album/…" autocapitalize="off" spellcheck="false"></textarea>
+ <p class="sub">Pegá uno o varios links (uno por línea): álbumes o playlists de <b>Spotify</b>, o playlists y videos de <b>YouTube</b> / YouTube Music. En la app: Compartir → Copiar enlace.</p>
+ <textarea id="addText" placeholder="https://open.spotify.com/album/…  o  https://music.youtube.com/playlist?list=…" autocapitalize="off" spellcheck="false"></textarea>
  <p class="sub off" id="addManualNote" style="margin-top:10px">No pude leer los datos de este link. Podés ponerle nombre e imagen a mano:</p>
  <div class="off" id="addManual"><input type="text" id="addName" placeholder="Nombre" style="margin-bottom:8px"><input type="text" id="addImg" placeholder="URL de la imagen (opcional)"></div>
  <div class="actions"><button class="btn" id="addGo">Agregar</button><button class="btn alt" data-close>Cerrar</button></div>
@@ -480,16 +484,37 @@ async function fetchMeta(type, id) {
   } catch (e) {}
   return null;
 }
+function parseYT(text) {
+  const out = [], re = /https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\/[^\s"'<>]+/gi; let m;
+  while ((m = re.exec(text))) {
+    let u; try { u = new URL(m[0]); } catch (e) { continue; }
+    const list = u.searchParams.get('list'), v = u.searchParams.get('v') || (/youtu\.be$/.test(u.hostname) ? u.pathname.slice(1) : '');
+    let id = '', type = '';
+    if (list && /^[A-Za-z0-9_-]{10,80}$/.test(list) && (!/^RD/.test(list) || /^RDCLAK/.test(list))) { id = list; type = 'playlist'; }
+    else if (/^[A-Za-z0-9_-]{11}$/.test(v)) { id = v; type = 'video'; }
+    if (id && !out.some(o => o.id === id)) out.push({ type, id, src: 'yt' });
+  }
+  return out;
+}
+async function fetchMetaYT(f) {
+  const url = f.type === 'playlist' ? 'https://www.youtube.com/playlist?list=' + f.id : 'https://www.youtube.com/watch?v=' + f.id;
+  try {
+    const o = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(url));
+    if (o.ok) { const j = await o.json(); return { name: j.title, sub: (j.author_name || 'YouTube').replace(/ - Topic$/, ''), img: j.thumbnail_url || '' }; }
+  } catch (e) {}
+  return null;
+}
 async function addLinks(text, manual) {
-  const found = parseLinks(text);
-  if (!found.length) { $('#addMsg').textContent = 'No encontré links de álbum o playlist de Spotify.'; return; }
+  const found = parseLinks(text).concat(parseYT(text));
+  if (!found.length) { $('#addMsg').textContent = 'No encontré links de Spotify ni de YouTube.'; return; }
   let added = 0, failed = null;
   for (const f of found) {
     if (items.some(i => i.id === f.id)) continue;
-    let meta = await fetchMeta(f.type, f.id);
-    if (!meta && manual && manual.name && found.length === 1) meta = { name: manual.name, sub: f.type === 'album' ? 'Álbum' : 'Playlist', img: manual.img || '' };
+    let meta = f.src === 'yt' ? await fetchMetaYT(f) : await fetchMeta(f.type, f.id);
+    if (!meta && manual && manual.name && found.length === 1) meta = { name: manual.name, sub: f.src === 'yt' ? 'YouTube' : f.type === 'album' ? 'Álbum' : 'Playlist', img: manual.img || (f.src === 'yt' && f.type === 'video' ? 'https://i.ytimg.com/vi/' + f.id + '/hqdefault.jpg' : '') };
     if (!meta) { failed = f; continue; }
-    items.push({ id: f.id, type: f.type, uri: 'spotify:' + f.type + ':' + f.id, name: meta.name, sub: meta.sub, img: meta.img });
+    items.push(f.src === 'yt' ? { id: f.id, type: f.type, src: 'yt', uri: 'yt:' + f.type + ':' + f.id, name: meta.name, sub: meta.sub, img: meta.img }
+      : { id: f.id, type: f.type, uri: 'spotify:' + f.type + ':' + f.id, name: meta.name, sub: meta.sub, img: meta.img });
     added++;
   }
   saveItems(); renderLibrary();
@@ -501,7 +526,7 @@ async function addLinks(text, manual) {
 function renderLibrary(keep) {
   const c = $('#carousel');
   c.innerHTML = items.map((it, i) =>
-    it.img ? `<div class="card" data-i="${i}"><div class="dk"><img src="${esc(it.img)}" alt="${esc(it.name)}">${it.type === 'playlist' ? '<span class="tag">PLAYLIST</span>' : ''}<div class="sp"><span>${esc(it.name)}</span></div></div></div>`
+    it.img ? `<div class="card" data-i="${i}"><div class="dk"><img src="${esc(it.img)}" alt="${esc(it.name)}">${it.src === 'yt' ? '<span class="tag">YOUTUBE</span>' : it.type === 'playlist' ? '<span class="tag">PLAYLIST</span>' : ''}<div class="sp"><span>${esc(it.name)}</span></div></div></div>`
            : `<div class="card noimg" data-i="${i}"><div class="dk">${esc(it.name)}<div class="sp"><span>${esc(it.name)}</span></div></div></div>`
   ).join('') + `<div class="card add" data-i="${items.length}" aria-label="Agregar disco"><div class="dk">${IC.plus}</div></div>`;
   cur = Math.min(keep == null ? cur : keep, items.length);
@@ -525,10 +550,10 @@ function updateActive(force) {
   const it = items[i], btn = $('#iPlay');
   if (!it) {
     $('#iTitle').textContent = items.length ? 'Agregar un disco' : 'Tu rocola está vacía';
-    $('#iSub').textContent = 'Pegá el link de un álbum o playlist de Spotify';
+    $('#iSub').textContent = 'Pegá el link de un álbum o playlist de Spotify o YouTube';
     btn.className = 'cta alt'; btn.innerHTML = IC.plus + 'Agregar'; btn.dataset.mode = 'add';
   } else {
-    $('#iTitle').textContent = it.name; $('#iSub').textContent = (it.type === 'playlist' ? 'Playlist · ' : '') + it.sub;
+    $('#iTitle').textContent = it.name; $('#iSub').textContent = (it.src === 'yt' ? 'YouTube · ' : it.type === 'playlist' ? 'Playlist · ' : '') + it.sub;
     const on = np && np.context && np.context.uri === it.uri;
     btn.className = 'cta'; btn.dataset.mode = 'play';
     btn.innerHTML = on ? (np.is_playing ? IC.pause : IC.play) + (np.is_playing ? 'Sonando' : 'Reanudar') : IC.play + 'Reproducir';
@@ -617,6 +642,9 @@ async function resolveDevice() {
 let retryItem = null, retryAt = 0;
 function openDevSheet(needed) { $('#devNote').style.display = needed ? 'block' : 'none'; openSheet('#shDev'); listDevices(); }
 async function playItem(it, forceDev) {
+  if (it.src === 'yt') return ytPlay(it);
+  if (!authed()) { toast('Para los discos de Spotify, conectá tu cuenta (Ajustes → Reconectar).', 5000); return; }
+  if (ytActive) ytStop();
   if (!forceDev && np && np.context && np.context.uri === it.uri && np.is_playing) { go('now'); return; }
   pending = it; pendingAt = Date.now(); go('now');
   let dev = forceDev || await resolveDevice();
@@ -647,6 +675,7 @@ document.addEventListener('visibilitychange', () => {
 const devQ = () => (np && np.device && np.device.id) ? '?device_id=' + encodeURIComponent(np.device.id) : '';
 async function togglePlay() {
   if (!np || !np.item) { toast('No hay nada sonando'); return; }
+  if (ytActive) { const was = np.is_playing; np.is_playing = !was; npAt = Date.now(); renderNP(); if (was) ytP.pauseVideo(); else ytP.playVideo(); return; }
   const was = np.is_playing; np.is_playing = !was; npAt = Date.now(); renderNP();
   const r = was ? await sp('PUT', '/me/player/pause' + devQ()) : await sp('PUT', '/me/player/play' + devQ());
   if (!r.ok && r.status !== 403) toast('No pude cambiar el estado (' + r.status + ')');
@@ -654,6 +683,7 @@ async function togglePlay() {
 }
 async function skip(dir) {
   if (!np || !np.item) return;
+  if (ytActive) { if (dir === 'next') ytP.nextVideo(); else if (ytP.getCurrentTime() > 3 || ytItem.type !== 'playlist') ytP.seekTo(0, true); else ytP.previousVideo(); setTimeout(ytTick, 400); return; }
   const r = await sp('POST', '/me/player/' + dir + devQ());
   if (!r.ok && r.status !== 403) toast('No pude cambiar de tema (' + r.status + ')');
   setTimeout(poll, 450); setTimeout(poll, 1300);
@@ -664,12 +694,14 @@ $('#bar').addEventListener('click', async e => {
   if (!np || !np.item) return;
   const rc = $('#bar').getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width));
   const pos = Math.round(f * np.item.duration_ms); np.progress_ms = pos; npAt = Date.now(); updateProgress();
+  if (ytActive) { ytP.seekTo(pos / 1000, true); return; }
   await sp('PUT', '/me/player/seek?position_ms=' + pos + (np.device && np.device.id ? '&device_id=' + encodeURIComponent(np.device.id) : ''));
   setTimeout(poll, 500);
 });
 
 async function poll() {
   clearTimeout(pollTimer);
+  if (ytActive) { pollTimer = setTimeout(poll, 3000); return; }
   if (!authed()) return;
   if (Date.now() < backoffUntil) { pollTimer = setTimeout(poll, 1000); return; }
   const r = await sp('GET', '/me/player?additional_types=episode');
@@ -720,6 +752,7 @@ const curVol = () => volTarget != null ? volTarget : (np && np.device && np.devi
 function showVol() { const v = curVol(); $('#vVal').textContent = v == null ? '--' : v + '%'; }
 function bumpVol(d) {
   if (!np || !np.device) { toast('No hay un dispositivo activo'); return; }
+  if (ytActive) { let v = curVol(); if (v == null) v = 50; v = Math.max(0, Math.min(100, v + d)); ytP.setVolume(v); np.device.volume_percent = v; volTarget = v; showVol(); setTimeout(() => { volTarget = null; }, 1500); return; }
   if (np.device.supports_volume === false) { toast('Este dispositivo no deja cambiar el volumen desde Spotify.', 4000); return; }
   let v = curVol(); if (v == null) v = 30; v = Math.max(0, Math.min(100, v + d)); volTarget = v; showVol();
   clearTimeout(volT); volT = setTimeout(async () => {
@@ -743,6 +776,58 @@ function updateProgress() {
   if (np.is_playing && p >= dur - 250 && !endPolled) { endPolled = true; setTimeout(poll, 900); }
 }
 setInterval(updateProgress, 400);
+
+/* ---------- YouTube (reproductor oficial incrustado; suena por el celular) ---------- */
+let ytP = null, ytActive = false, ytItem = null, ytErrN = 0, ytLoading = null, ytSig = '', ytPending = null;
+function loadYT() {
+  return ytLoading || (ytLoading = new Promise((ok, no) => {
+    if (window.YT && YT.Player) return ok();
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) prev(); ok(); };
+    const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true;
+    sc.onerror = () => { ytLoading = null; no(new Error('yt')); }; document.head.appendChild(sc);
+  }));
+}
+async function ytEnsure() {
+  await loadYT();
+  if (ytP) return ytP;
+  if (ytPending) return ytPending;
+  return (ytPending = new Promise(res => {
+    const host = document.createElement('div'); host.id = 'ytbox'; host.innerHTML = '<div id="ytp"></div>'; document.body.appendChild(host);
+    const pl = new YT.Player('ytp', { width: 220, height: 220, playerVars: { playsinline: 1, controls: 0, rel: 0, fs: 0, disablekb: 1, origin: location.origin },
+      events: { onReady: () => { ytP = pl; res(pl); }, onError: ytErr } });
+  }));
+}
+function ytErr(e) {
+  const c = e && e.data; if (!ytActive) return;
+  if (ytItem && ytItem.type === 'playlist' && ytErrN < 6) { ytErrN++; toast('Ese tema no se puede reproducir acá, paso al siguiente.', 3000); ytP.nextVideo(); }
+  else { toast(c === 101 || c === 150 ? 'El dueño de ese video no permite reproducirlo fuera de YouTube.' : 'YouTube no pudo reproducirlo (' + c + ').', 5000); }
+}
+function ytStop() { try { if (ytP) ytP.stopVideo(); } catch (e) {} ytActive = false; ytItem = null; np = null; ytSig = ''; }
+async function ytPlay(it) {
+  if (ytActive && ytItem && ytItem.uri === it.uri && np && np.is_playing) { go('now'); return; }
+  pending = it; pendingAt = Date.now(); go('now');
+  if (!ytActive && authed() && np && np.is_playing) sp('PUT', '/me/player/pause' + devQ());
+  let p; try { p = await ytEnsure(); } catch (e) { pending = null; renderNP(); toast('No pude cargar YouTube. ¿Hay internet?', 4500); return; }
+  ytItem = it; ytActive = true; ytErrN = 0; ytSig = ''; np = null;
+  if (it.type === 'playlist') p.loadPlaylist({ list: it.id, listType: 'playlist', index: 0 }); else p.loadVideoById(it.id);
+  setTimeout(() => { if (ytActive && ytItem === it && ![1, 3].includes(p.getPlayerState())) toast('Si no suena, tocá ▶.', 3500); }, 4000);
+}
+function ytTick() {
+  if (!ytActive || !ytP || !ytP.getCurrentTime) return;
+  const st = ytP.getPlayerState(), vd = (ytP.getVideoData && ytP.getVideoData()) || {};
+  if (!vd.video_id) return;
+  const vol = Math.round(ytP.getVolume ? ytP.getVolume() : 100), dur = Math.round((ytP.getDuration() || 0) * 1000);
+  const art = (vd.author || ytItem.sub || '').replace(/ - Topic$/, '');
+  np = { is_playing: st === 1 || st === 3, progress_ms: Math.round(ytP.getCurrentTime() * 1000), context: { uri: ytItem.uri },
+    item: { id: vd.video_id, name: vd.title || ytItem.name, artists: [{ name: art }], album: { name: ytItem.name, images: [{ url: ytItem.img || ('https://i.ytimg.com/vi/' + vd.video_id + '/hqdefault.jpg'), width: 640 }] }, duration_ms: dur || 1 },
+    device: { id: 'yt', name: 'Este celular · Bluetooth', volume_percent: vol, supports_volume: true } };
+  npAt = Date.now();
+  const sig = st + '|' + vd.video_id + '|' + vol + '|' + (vd.title || '');
+  if (sig !== ytSig) { ytSig = sig; renderNP(); }
+}
+setInterval(ytTick, 500);
+if (items.some(i => i.src === 'yt')) document.addEventListener('pointerdown', () => { ytEnsure().catch(() => {}); }, { once: true });
 
 /* ---------- visualizador ---------- */
 const PAL = { retro: ['#2fe0d6', '#b77cff', '#e6f2ff'], retro2: ['#12edf7', '#f50bb9'], ambar: ['#ff6a00', '#ffd23f'], neon: ['#00f5d4', '#f15bb5'], oceano: ['#0077b6', '#9be7ff'], atardecer: ['#f72585', '#ffb703'], bosque: ['#2d6a4f', '#d8f3dc'] };
@@ -1079,7 +1164,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'solo se sincroniza cuando tocás "Sincronizar cambios"' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v26';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v27';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -1089,7 +1174,7 @@ async function listDevices() {
   L.innerHTML = ds.length ? ds.map(d => `<button data-id="${esc(d.id)}" data-name="${esc(d.name)}" aria-pressed="${d.is_active || d.id === cur2}"><span>${esc(d.name)}</span><small>${esc(d.type)}${d.is_active ? ' · sonando acá' : ''}</small></button>`).join('')
     : '<span class="val">Spotify no ve ningún dispositivo ahora.</span>';
 }
-$('#btnDev').onclick = () => { retryItem = null; openDevSheet(false); };
+$('#btnDev').onclick = () => { if (ytActive) { toast('YouTube suena por el celular: conectalo por Bluetooth (o Cast) al parlante.', 5000); return; } retryItem = null; openDevSheet(false); };
 $('#devRescan').onclick = listDevices;
 $('#devList2').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1136,7 +1221,7 @@ $('#bkFile').onchange = async e => {
   catch (er) { toast('Ese archivo no es una copia válida'); }
   e.target.value = '';
 };
-$('#acRe').onclick = () => login();
+$('#acRe').onclick = () => { if (!cfg.clientId) { closeSheets(); go('setup'); return; } login(); };
 $('#acOut').onclick = () => { if (confirm('¿Cerrar la sesión de Spotify en este celular?')) { LS.set('rocola.tok', null); np = null; closeSheets(); go('setup'); } };
 $$('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
 $('#scrim').onclick = closeSheets;
@@ -1186,7 +1271,8 @@ function bump() {
 document.addEventListener('pointerdown', () => { if (isIdle && screen === 'now') { eatClick = true; setTimeout(() => { eatClick = false; }, 500); } bump(); }, true);
 document.addEventListener('pointermove', () => { if (isIdle) bump(); }, true);
 document.addEventListener('click', e => { if (eatClick) { e.stopPropagation(); e.preventDefault(); eatClick = false; } }, true);
-$('#btnBack').onclick = () => go(cfg.clientId && authed() ? 'library' : 'setup');
+$('#btnBack').onclick = () => go((cfg.clientId && authed()) || cfg.noSpotify ? 'library' : 'setup');
+$('#setYT').onclick = () => { cfg.noSpotify = true; saveCfg(); go('library'); toast('Tocá + para agregar una playlist de YouTube', 4500); };
 $('#setListen').onclick = () => { setListen(true); go('now'); };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) vizOff(); else { if (screen === 'now') { vizOn(); wake(true); } poll(); }
@@ -1207,7 +1293,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 (async function init() {
   applyFlags(); renderLibrary(LS.get('rocola.idx', 0));
   await handleCallback();
-  if (!cfg.clientId || !authed()) { go('setup'); return; }
+  if (!cfg.noSpotify && (!cfg.clientId || !authed())) { go('setup'); return; }
   go('library'); poll();
   if (cfg.driveOn && gcid()) {
   }
