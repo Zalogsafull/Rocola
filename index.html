@@ -227,6 +227,8 @@ code{background:var(--panel2);padding:2px 6px;border-radius:6px;font-size:13px;w
    <li>Tocá conectar y aceptá los permisos. Hace falta Spotify Premium.</li>
   </ol>
   <div class="actions"><button class="btn" id="setConnect">Conectar con Spotify</button></div>
+  <p style="color:var(--muted);margin:18px 0 6px;font-size:14px">¿Todavía no querés configurar Spotify? Podés usar solo el visualizador con el micrófono y conectar Spotify después:</p>
+  <div class="actions"><button class="btn alt" id="setListen">Entrar en modo escucha</button></div>
   <p style="color:var(--muted);margin:18px 0 6px;font-size:14px">¿Ya usás Rocola en otro celular? Traé tus discos y ajustes desde Google Drive:</p>
   <input type="text" id="setG" placeholder="Client ID de Google" autocomplete="off" autocapitalize="off" spellcheck="false">
   <div class="actions"><button class="btn alt" id="setDrive">Traer desde Google Drive</button></div>
@@ -1077,7 +1079,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'solo se sincroniza cuando tocás "Sincronizar cambios"' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v25';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v26';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -1184,7 +1186,8 @@ function bump() {
 document.addEventListener('pointerdown', () => { if (isIdle && screen === 'now') { eatClick = true; setTimeout(() => { eatClick = false; }, 500); } bump(); }, true);
 document.addEventListener('pointermove', () => { if (isIdle) bump(); }, true);
 document.addEventListener('click', e => { if (eatClick) { e.stopPropagation(); e.preventDefault(); eatClick = false; } }, true);
-$('#btnBack').onclick = () => go('library');
+$('#btnBack').onclick = () => go(cfg.clientId && authed() ? 'library' : 'setup');
+$('#setListen').onclick = () => { setListen(true); go('now'); };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) vizOff(); else { if (screen === 'now') { vizOn(); wake(true); } poll(); }
 });
