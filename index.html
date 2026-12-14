@@ -462,7 +462,8 @@ function loggedOut() { go('setup'); }
 
 /* ---------- catálogo ---------- */
 let listen = false;
-const micOn = () => cfg.viz.source === 'mic' || listen;
+const micOn = () => cfg.viz.source === 'mic' || cfg.viz.source === 'sys' || listen;
+const canSys = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 let screen = 'library', cur = 0, editing = false, pending = null, pendingAt = 0;
 const bestImg = (imgs, want = 400) => { if (!imgs || !imgs.length) return ''; const ok = imgs.filter(i => i.width && i.width >= want).sort((a, b) => a.width - b.width); return (ok[0] || imgs[0]).url; };
 
@@ -883,14 +884,21 @@ async function startMic() {
   if (V.an || V.starting || !micOn()) return;
   V.starting = true;
   try {
-    V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (cfg.viz.source === 'sys' && canSys) {
+      /* audio que sale de la computadora (pestaña o sistema): sin micrófono, sin demora y funciona con auriculares */
+      const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: 2, height: 2, frameRate: 1 }, audio: Object.assign({ systemAudio: 'include' }, raw) });
+      if (!st.getAudioTracks().length) { st.getTracks().forEach(t => t.stop()); throw new Error('noaudio'); }
+      st.getAudioTracks()[0].addEventListener('ended', () => { stopMic(); toast('Se dejó de compartir el audio.', 3500); });
+      V.stream = st;
+    } else V.stream = await navigator.mediaDevices.getUserMedia({ audio: raw });
     V.ac = new (window.AudioContext || window.webkitAudioContext)();
     const src = V.ac.createMediaStreamSource(V.stream); V.an = V.ac.createAnalyser();
-    V.an.fftSize = 8192; V.an.smoothingTimeConstant = 0.4; V.an.minDecibels = -110; V.an.maxDecibels = -35;
+    V.an.fftSize = 4096; V.an.smoothingTimeConstant = 0.2; V.an.minDecibels = -110; V.an.maxDecibels = -35;
     src.connect(V.an); V.fd = new Uint8Array(V.an.frequencyBinCount); V.ff = new Float32Array(V.an.frequencyBinCount); V.td = new Uint8Array(V.an.fftSize);
     if (V.ac.state === 'suspended') V.ac.resume();
   } catch (e) {
-    if (!V.warned) { V.warned = true; toast('Sin permiso de micrófono: uso ondas simuladas.', 4500); }
+    if (!V.warned) { V.warned = true; toast(cfg.viz.source === 'sys' && canSys ? 'No se pudo tomar el audio de la computadora. En el cuadro elegí una Pestaña o la Pantalla completa y activá "Compartir audio".' : 'Sin permiso de micrófono: uso ondas simuladas.', 6000); }
   }
   V.starting = false;
 }
@@ -1050,7 +1058,7 @@ function buildStyle() {
   const v = cfg.viz;
   $('#stChips').innerHTML = STYLES.map(s => `<button class="chip" data-st="${s[0]}" aria-pressed="${v.style === s[0]}">${s[1]}</button>`).join('');
   $('#coChips').innerHTML = PAL_NAMES.map(s => `<button class="chip" data-co="${s[0]}" aria-pressed="${v.palette === s[0]}">${s[1]}</button>`).join('');
-  $('#srcChips').innerHTML = [['mic', 'Micrófono'], ['sim', 'Simulado']].map(s => `<button class="chip" data-src="${s[0]}" aria-pressed="${v.source === s[0]}">${s[1]}</button>`).join('');
+  $('#srcChips').innerHTML = [['mic', 'Micrófono']].concat(canSys ? [['sys', 'Audio de la PC']] : [], [['sim', 'Simulado']]).map(s => `<button class="chip" data-src="${s[0]}" aria-pressed="${v.source === s[0]}">${s[1]}</button>`).join('');
   $('#coCustom').classList.toggle('off', v.palette !== 'custom'); $('#coCustom').style.display = v.palette === 'custom' ? 'flex' : 'none';
   $('#c1').value = v.c1; $('#c2').value = v.c2;
   { const rt = v.style === 'retro', r = $('#rBars'), val = rt ? (v.pts || 128) : v.bars;
@@ -1066,7 +1074,7 @@ $('#shStyle').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const v = cfg.viz;
   if (b.dataset.st) v.style = b.dataset.st;
   else if (b.dataset.co) v.palette = b.dataset.co;
-  else if (b.dataset.src) { v.source = b.dataset.src; if (v.source === 'mic') { V.warned = false; startMic(); } else stopMic(); }
+  else if (b.dataset.src) { v.source = b.dataset.src; stopMic(); if (v.source === 'mic' || v.source === 'sys') { V.warned = false; startMic(); } }
   else if (b.id === 'swPeaks') v.peaks = !v.peaks;
   else if (b.id === 'stReset') Object.assign(cfg.viz, DEF.viz);
   else return;
@@ -1164,7 +1172,7 @@ function buildSettings() {
   $('#devCur').textContent = cfg.deviceName ? 'Elegido: ' + cfg.deviceName : 'Usa el dispositivo activo de Spotify';
   $('#swAwake').setAttribute('aria-pressed', cfg.keepAwake); $('#swSaver').setAttribute('aria-pressed', cfg.saver);
   $('#drvCid').style.display = GCID_DEFAULT ? 'none' : ''; $('#drvCid').value = cfg.gClientId || ''; driveStatus(cfg.driveOn ? 'solo se sincroniza cuando tocás "Sincronizar cambios"' : 'tus discos quedan solo en este celular');
-  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v27';
+  $('#setRedirect2').textContent = redirectUri(); $('#appVer').textContent = 'v28';
 }
 async function listDevices() {
   const L = $('#devList2'); L.innerHTML = '<span class="val">Buscando…</span>';
@@ -1248,7 +1256,7 @@ async function wake(on) {
 }
 function setListen(on) {
   listen = !!on; document.body.classList.toggle('listen', listen); $('#btnListen').setAttribute('aria-pressed', listen);
-  if (listen) { V.warned = false; startMic(); } else if (cfg.viz.source !== 'mic') stopMic();
+  if (listen) { V.warned = false; startMic(); } else if (cfg.viz.source !== 'mic' && cfg.viz.source !== 'sys') stopMic();
 }
 $('#btnListenLib').onclick = () => { setListen(true); go('now'); };
 $('#btnListen').onclick = () => setListen(!listen);
